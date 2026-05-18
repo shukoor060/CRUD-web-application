@@ -1,0 +1,118 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { deleteTask, fetchTasks } from '../services/api.js';
+import TaskTable from '../components/TaskTable.jsx';
+import SearchBar from '../components/SearchBar.jsx';
+import Loader from '../components/Loader.jsx';
+import EmptyState from '../components/EmptyState.jsx';
+import ConfirmDialog from '../components/ConfirmDialog.jsx';
+import FlashMessage from '../components/FlashMessage.jsx';
+
+export default function HomePage() {
+  const [tasks, setTasks] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [flash, setFlash] = useState(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const debounceRef = useRef(null);
+
+  const load = useCallback(async (params) => {
+    setLoading(true);
+    try {
+      const data = await fetchTasks(params);
+      setTasks(data);
+    } catch (err) {
+      setFlash({ type: 'error', message: err.message || 'Failed to load tasks' });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Initial load + react to filter changes (debounced for the search field).
+  useEffect(() => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    debounceRef.current = setTimeout(() => {
+      load({ search, status });
+    }, 250);
+    return () => clearTimeout(debounceRef.current);
+  }, [search, status, load]);
+
+  // Pick up flash messages passed via router state from Create/Edit pages.
+  useEffect(() => {
+    if (location.state?.flash) {
+      setFlash(location.state.flash);
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location, navigate]);
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    try {
+      await deleteTask(pendingDelete._id);
+      setTasks((cur) => cur.filter((t) => t._id !== pendingDelete._id));
+      setFlash({ type: 'success', message: `Deleted "${pendingDelete.title}"` });
+    } catch (err) {
+      setFlash({ type: 'error', message: err.message || 'Failed to delete task' });
+    } finally {
+      setPendingDelete(null);
+    }
+  };
+
+  const filtersActive = Boolean(search.trim() || status);
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h1 className="text-2xl font-bold">Tasks</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            {loading ? 'Loading…' : `${tasks.length} task${tasks.length === 1 ? '' : 's'}`}
+          </p>
+        </div>
+        <Link
+          to="/create"
+          className="inline-flex items-center px-4 py-2 rounded-md bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 transition"
+        >
+          + New Task
+        </Link>
+      </div>
+
+      <FlashMessage
+        type={flash?.type}
+        message={flash?.message}
+        onDismiss={() => setFlash(null)}
+      />
+
+      <SearchBar
+        search={search}
+        status={status}
+        onSearchChange={setSearch}
+        onStatusChange={setStatus}
+      />
+
+      {loading ? (
+        <Loader label="Loading tasks…" />
+      ) : tasks.length === 0 ? (
+        <EmptyState filtered={filtersActive} />
+      ) : (
+        <TaskTable tasks={tasks} onDelete={setPendingDelete} />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Delete task?"
+        message={
+          pendingDelete
+            ? `"${pendingDelete.title}" will be permanently removed.`
+            : ''
+        }
+        confirmLabel="Delete"
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDelete(null)}
+      />
+    </div>
+  );
+}

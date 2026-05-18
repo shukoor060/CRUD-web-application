@@ -1,0 +1,68 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import TaskForm from '../components/TaskForm.jsx';
+import Loader from '../components/Loader.jsx';
+import { fetchTask, updateTask } from '../services/api.js';
+
+export default function EditPage() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [task, setTask] = useState(null);
+  const [loadError, setLoadError] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      setLoading(true);
+      try {
+        const data = await fetchTask(id);
+        if (!cancelled) setTask(data);
+      } catch (err) {
+        if (!cancelled) setLoadError(err.message || 'Failed to load task');
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  const handleSubmit = async (payload) => {
+    const updated = await updateTask(id, payload);
+    navigate('/', {
+      state: { flash: { type: 'success', message: `Updated "${updated.title}"` } },
+    });
+  };
+
+  return (
+    <div className="max-w-2xl mx-auto">
+      <div className="mb-6">
+        <Link
+          to="/"
+          className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline"
+        >
+          ← Back to tasks
+        </Link>
+        <h1 className="text-2xl font-bold mt-2">Edit Task</h1>
+      </div>
+
+      {loading ? (
+        <Loader label="Loading task…" />
+      ) : loadError ? (
+        <div className="rounded-md border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-900/30 text-red-800 dark:text-red-200 px-4 py-3 text-sm">
+          {loadError}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-6">
+          <TaskForm
+            initialValues={task}
+            submitLabel="Save changes"
+            onSubmit={handleSubmit}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
